@@ -1,0 +1,107 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.5
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/com/example/phoneinfo
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "PhoneInfoApp"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.2.2' apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.example.phoneinfo'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.example.phoneinfo"
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Phone Info"
+                  android:icon="@android:drawable/ic_menu_call"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/example/phoneinfo/MainActivity.java <<'EOF'
+          package com.example.phoneinfo;
+          import android.app.Activity;
+          import android.content.ComponentName;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.widget.Toast;
+          public class MainActivity extends Activity {
+              private static final String[][] CANDIDATES = {
+                  {"com.android.phone", "com.android.phone.settings.RadioInfo"},
+                  {"com.android.phone", "com.android.phone.RadioInfo"},
+                  {"com.android.settings", "com.android.settings.RadioInfo"},
+                  {"com.android.settings", "com.android.settings.Settings$RadioInfoActivity"},
+              };
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  if (!openPhoneInfo()) {
+                      Toast.makeText(this, "Cannot open Phone info", Toast.LENGTH_LONG).show();
+                  }
+                  finish();
+              }
+              private boolean openPhoneInfo() {
+                  for (String[] c : CANDIDATES) {
+                      try {
+                          Intent i = new Intent(Intent.ACTION_MAIN);
+                          i.setComponent(new ComponentName(c[0], c[1]));
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(i);
+                          return true;
+                      } catch (Exception ignored) { }
+                  }
+                  try {
+                      sendBroadcast(new Intent("android.provider.Telephony.SECRET_CODE",
+                              Uri.parse("android_secret_code://4636")));
+                      return true;
+                  } catch (Exception ignored) { }
+                  return false;
+              }
+          }
+          EOF
+      - name: Build
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneInfo-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
